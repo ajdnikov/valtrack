@@ -16,11 +16,13 @@ pub struct Settings {
     pub start_minimized: bool,
     /// Closing the window keeps the app running in the tray (so matches keep saving).
     pub close_to_tray: bool,
+    /// Open the live match window automatically when a match starts.
+    pub live_window: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { data_dir: None, start_minimized: true, close_to_tray: true }
+        Self { data_dir: None, start_minimized: true, close_to_tray: true, live_window: true }
     }
 }
 

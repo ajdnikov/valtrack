@@ -7,16 +7,16 @@ pub mod storage;
 
 use std::sync::{Arc, Mutex};
 
-use analyzer::{Analyzer, DeathReport};
+use analyzer::{Analyzer, DeathReport, HeadToHead};
 use analysis::MatchAnalysis;
-use riot::{LiveMatch, LiveTracker, Status, Watcher};
+use riot::{LiveMatch, LiveTracker, Phase, Status, Watcher};
 use saver::{SaveStatus, Saver};
 use serde::Serialize;
 use settings::Settings;
 use storage::{SavedMatch, Store};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{Notify, watch};
@@ -67,6 +67,75 @@ async fn get_death_report(
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+/// Your record against these players in earlier saved matches.
+#[tauri::command]
+async fn get_head_to_head(
+    state: tauri::State<'_, AppState>,
+    puuids: Vec<String>,
+    exclude_match: Option<String>,
+) -> Result<Vec<HeadToHead>, String> {
+    let Some(owner) = owner(&state)? else { return Ok(Vec::new()) };
+    let analyzer = state.analyzer.clone();
+    tauri::async_runtime::spawn_blocking(move || analyzer.head_to_head(&owner, &puuids, exclude_match.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+const LIVE_WINDOW: &str = "live";
+
+/// Opens (or shows) the live match window. `focus` is false when a match starts, so
+/// the window never pulls you out of the game.
+fn open_live_window(app: &AppHandle, focus: bool) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window(LIVE_WINDOW) {
+        w.show()?;
+        if focus {
+            w.unminimize()?;
+            w.set_focus()?;
+        }
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(app, LIVE_WINDOW, WebviewUrl::App("index.html".into()))
+        .title("ValTrack · Live match")
+        .inner_size(1060.0, 780.0)
+        .min_inner_size(760.0, 560.0)
+        .focused(focus)
+        .build()?;
+    Ok(())
+}
+
+#[tauri::command]
+fn show_live_window(app: AppHandle) -> Result<(), String> {
+    open_live_window(&app, true).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_live_window_auto(app: AppHandle, state: tauri::State<'_, AppState>, enabled: bool) -> Result<SettingsView, String> {
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.live_window = enabled;
+        s.save().map_err(|e| e.to_string())?;
+    }
+    Ok(settings_view(&app, &state))
+}
+
+/// Opens the live window when you go from anything else into a match.
+fn auto_open_live_window(app: AppHandle, mut rx: watch::Receiver<Status>) {
+    tauri::async_runtime::spawn(async move {
+        let mut last = rx.borrow().phase;
+        while rx.changed().await.is_ok() {
+            let phase = rx.borrow_and_update().phase;
+            if phase == Phase::InGame && last != Phase::InGame {
+                let enabled = app.try_state::<AppState>().is_some_and(|s| s.settings.lock().unwrap().live_window);
+                if enabled {
+                    let _ = open_live_window(&app, false);
+                }
+            }
+            last = phase;
+        }
+    });
 }
 
 #[derive(Serialize)]
@@ -220,6 +289,8 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let settings = Settings::load();
             let (status_tx, status_rx) = watch::channel(Status::default());
@@ -241,6 +312,7 @@ pub fn run() {
             forward(app.handle().clone(), live_rx.clone(), "live");
             forward(app.handle().clone(), handles.status.clone(), "save-status");
             forward(app.handle().clone(), handles.changed.clone(), "matches-changed");
+            auto_open_live_window(app.handle().clone(), status_rx.clone());
 
             app.manage(AppState {
                 status: status_rx,
@@ -282,7 +354,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            // Only the main window goes to the tray; the live window just closes.
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+            {
                 let to_tray = window.app_handle().state::<AppState>().settings.lock().unwrap().close_to_tray;
                 if to_tray {
                     api.prevent_close();
@@ -305,7 +380,10 @@ pub fn run() {
             set_tray_options,
             quit_app,
             get_match_analysis,
-            get_death_report
+            get_death_report,
+            get_head_to_head,
+            show_live_window,
+            set_live_window_auto
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

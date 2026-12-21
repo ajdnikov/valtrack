@@ -44,14 +44,42 @@ pub struct DeathReport {
     pub opening_duels: (usize, usize),
 }
 
+/// Your record against one player across earlier saved matches.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct HeadToHead {
+    pub enemy: String,
+    /// Matches where you were on opposite teams.
+    pub matches: usize,
+    pub kills: i64,
+    pub deaths: i64,
+    pub headshots: i64,
+    pub hits: i64,
+    /// Unix milliseconds of the most recent of those matches.
+    pub last_played: i64,
+}
+
+/// Per-match 1v1 totals, small enough to keep for every saved match.
+#[derive(Clone)]
+struct DuelLine {
+    enemy: String,
+    kills: i64,
+    deaths: i64,
+    headshots: i64,
+    hits: i64,
+}
+
+/// How many recent saved matches the head-to-head lookup reads.
+const HEAD_TO_HEAD_MATCHES: usize = 400;
+
 pub struct Analyzer {
     store: Arc<Store>,
     cache: Mutex<HashMap<(String, String), Arc<MatchAnalysis>>>,
+    duel_cache: Mutex<HashMap<(String, String), Arc<Vec<DuelLine>>>>,
 }
 
 impl Analyzer {
     pub fn new(store: Arc<Store>) -> Self {
-        Self { store, cache: Mutex::default() }
+        Self { store, cache: Mutex::default(), duel_cache: Mutex::default() }
     }
 
     pub fn analysis(&self, owner: &str, match_id: &str) -> Result<Arc<MatchAnalysis>> {
@@ -113,5 +141,52 @@ impl Analyzer {
             r.opening_duels.1 += a.my_deaths.iter().filter(|d| d.tags.contains(&"first_death")).count();
         }
         Ok(r)
+    }
+
+    /// 1v1 totals for one saved match, without keeping the full analysis in memory.
+    fn duel_lines(&self, owner: &str, match_id: &str) -> Result<Arc<Vec<DuelLine>>> {
+        let key = (owner.to_string(), match_id.to_string());
+        if let Some(d) = self.duel_cache.lock().unwrap().get(&key) {
+            return Ok(d.clone());
+        }
+        let cached = self.cache.lock().unwrap().get(&key).cloned();
+        let a = match cached {
+            Some(a) => a,
+            None => {
+                let raw = self.store.load_raw(match_id).context("match file not found")?;
+                Arc::new(analysis::analyze(&raw, owner).context("you are not a player in this match")?)
+            }
+        };
+        let lines = Arc::new(
+            a.duels
+                .iter()
+                .map(|d| DuelLine { enemy: d.enemy.clone(), kills: d.kills, deaths: d.deaths, headshots: d.headshots, hits: d.hits })
+                .collect::<Vec<_>>(),
+        );
+        self.duel_cache.lock().unwrap().insert(key, lines.clone());
+        Ok(lines)
+    }
+
+    /// Your kills and deaths against each of `enemies` across earlier saved matches
+    /// (`exclude` skips the current match). Players you never met are left out.
+    pub fn head_to_head(&self, owner: &str, enemies: &[String], exclude: Option<&str>) -> Result<Vec<HeadToHead>> {
+        let mut out: HashMap<&str, HeadToHead> = HashMap::new();
+        for m in self.store.list(owner)?.into_iter().take(HEAD_TO_HEAD_MATCHES) {
+            if Some(m.match_id.as_str()) == exclude {
+                continue;
+            }
+            let Ok(lines) = self.duel_lines(owner, &m.match_id) else { continue };
+            for l in lines.iter() {
+                let Some(e) = enemies.iter().find(|e| **e == l.enemy) else { continue };
+                let h = out.entry(e.as_str()).or_insert_with(|| HeadToHead { enemy: e.clone(), ..Default::default() });
+                h.matches += 1;
+                h.kills += l.kills;
+                h.deaths += l.deaths;
+                h.headshots += l.headshots;
+                h.hits += l.hits;
+                h.last_played = h.last_played.max(m.started_at);
+            }
+        }
+        Ok(out.into_values().collect())
     }
 }

@@ -189,6 +189,19 @@ function mockAnalysis(): MatchAnalysis {
   };
 }
 
+/** The sample analysis, with its players renamed to the live roster's PUUIDs. */
+function liveAnalysis(): MatchAnalysis {
+  const a = mockAnalysis();
+  const ids: Record<string, string> = { me: "p1", a1: "p2", a2: "p3", a3: "p4", a4: "p5", e1: "p6", e2: "p7", e3: "p8", e4: "p9", e5: "p10" };
+  return {
+    ...a,
+    match_id: "mock",
+    me: "p1",
+    players: a.players.map((p) => ({ ...p, puuid: ids[p.puuid] })),
+    duels: a.duels.map((d) => ({ ...d, enemy: ids[d.enemy] })),
+  };
+}
+
 function mockReport(): DeathReport {
   const a = mockAnalysis();
   return {
@@ -201,17 +214,30 @@ function mockReport(): DeathReport {
 }
 
 export function installMock() {
-  mockWindows("main");
+  const params = new URLSearchParams(location.search);
+  mockWindows(params.get("view") === "live" ? "live" : "main");
+  // ?final=1 previews the live window after the match ended and was saved.
+  const final = params.has("final");
+  if (final) {
+    live.ended = true;
+    status.phase = "Menus";
+  }
   mockIPC((cmd) => {
     if (cmd === "get_status") return status;
     if (cmd === "get_live") return live;
     if (cmd === "preview_last_match") return null;
     if (cmd === "get_profile") return profile;
     if (cmd === "list_saved_matches") return saved;
-    if (cmd === "get_match_analysis") return mockAnalysis();
+    if (cmd === "get_match_analysis") return final ? liveAnalysis() : mockAnalysis();
+    if (cmd === "get_head_to_head")
+      return [
+        { enemy: "p6", matches: 3, kills: 9, deaths: 5, headshots: 7, hits: 31, last_played: Date.now() - 2 * 86_400_000 },
+        { enemy: "p8", matches: 1, kills: 1, deaths: 3, headshots: 0, hits: 9, last_played: Date.now() - 20 * 86_400_000 },
+      ];
+    if (cmd === "show_live_window") return null;
     if (cmd === "get_death_report") return mockReport();
     if (cmd === "get_settings")
-      return { settings: { data_dir: null, start_minimized: true, close_to_tray: true }, autostart: true, data_dir: "C:/Users/you/AppData/Roaming/ValorantTracker", default_data_dir: "C:/Users/you/AppData/Roaming/ValorantTracker" };
+      return { settings: { data_dir: null, start_minimized: true, close_to_tray: true, live_window: true }, autostart: true, data_dir: "C:/Users/you/AppData/Roaming/ValorantTracker", default_data_dir: "C:/Users/you/AppData/Roaming/ValorantTracker" };
     if (cmd === "get_save_status")
       return { saved: saved.length, syncing: false, progress: null, waiting_for_match: false, last_saved_at: null, error: null, data_dir: "C:/dev" };
     if (cmd.startsWith("plugin:event|")) return 0;

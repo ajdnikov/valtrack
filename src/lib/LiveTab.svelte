@@ -174,6 +174,7 @@
           <div class="score"><span class="ally-score">{status?.score_ally}</span> – <span class="enemy-score">{status?.score_enemy}</span></div>
         {/if}
         {#if badge}<span class="badge {badge.cls}">{badge.text}</span>{/if}
+        <button class="open-window" onclick={() => invoke("show_live_window")} title="Scoreboard and you-vs-enemies in its own window">Open live window</button>
       </div>
     </div>
   </header>
@@ -297,5 +298,6 @@
   button:disabled { opacity: 0.6; cursor: default; }
   button.link { background: none; color: #a8b3ad; text-decoration: underline; padding: 0; margin: 0 0 0 8px; font-weight: 400; }
   .footnote { color: #7c8a83; font-size: 12px; }
+  .open-window { margin: 0; background: rgba(15, 25, 35, 0.7); color: #ece8e1; border: 1px solid #364150; padding: 5px 12px; font-size: 12px; font-weight: 600; }
   .error { color: #ff4655; }
 </style>

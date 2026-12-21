@@ -175,8 +175,11 @@ export type DeathReport = {
   matches: number; rounds: number; deaths: DeathPoint[]; kills: KillPoint[];
   tag_counts: Partial<Record<DeathTag, number>>; opening_duels: [number, number];
 };
+export type HeadToHead = {
+  enemy: string; matches: number; kills: number; deaths: number; headshots: number; hits: number; last_played: number;
+};
 export type SettingsView = {
-  settings: { data_dir: string | null; start_minimized: boolean; close_to_tray: boolean };
+  settings: { data_dir: string | null; start_minimized: boolean; close_to_tray: boolean; live_window: boolean };
   autostart: boolean;
   data_dir: string;
   default_data_dir: string;
