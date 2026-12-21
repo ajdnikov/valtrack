@@ -359,9 +359,9 @@
   .total { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .total .label { font-size: 10px; color: #7c8a83; text-transform: uppercase; font-weight: 600; margin-right: 8px; letter-spacing: 0.5px; }
   .cards { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-  .card { background: #1a222c; border-radius: 6px; padding: 10px; border-top: 3px solid #364150; display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow: hidden; }
-  .card.won { border-top-color: #4fd1a5; }
-  .card.lost { border-top-color: #ff4655; }
+  .card { background: #1a222c; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow: hidden; }
+  .card.won { background: linear-gradient(180deg, rgba(79, 209, 165, 0.12), #1a222c 60%); }
+  .card.lost { background: linear-gradient(180deg, rgba(255, 70, 85, 0.12), #1a222c 60%); }
   .card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .card-top img, .card-top .ph { width: 28px; height: 28px; border-radius: 4px; }
   .card-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
